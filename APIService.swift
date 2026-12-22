@@ -5,6 +5,7 @@ enum APIError: Error, CustomStringConvertible {
     case httpStatus(Int)
     case decode(Error)
     case network(Error)
+    case invalidResponse(String)
 
     var description: String {
         switch self {
@@ -23,6 +24,8 @@ enum APIError: Error, CustomStringConvertible {
             return "解析失败: \(e.localizedDescription)"
         case .network(let e):
             return "网络错误: \(e.localizedDescription)"
+        case .invalidResponse(let msg):
+            return "响应异常: \(msg)"
         }
     }
 }
@@ -72,6 +75,9 @@ enum APIService {
             if let v = Double(info.totalBalance) {
                 balanceByCurrency[info.currency, default: 0] += v
             }
+        }
+        guard !balanceByCurrency.isEmpty else {
+            throw APIError.invalidResponse("余额列表为空（balance_infos 无可用数值）")
         }
         let currency = balanceByCurrency.keys.sorted().first ?? "CNY"
         let balance = balanceByCurrency[currency]
@@ -243,6 +249,9 @@ enum APIService {
             if let v = Double(info.totalBalance) {
                 balanceByCurrency[info.currency, default: 0] += v
             }
+        }
+        guard !balanceByCurrency.isEmpty else {
+            throw APIError.invalidResponse("余额列表为空（balance_infos 无可用数值）")
         }
         let currency = balanceByCurrency.keys.sorted().first ?? "CNY"
         let balance = balanceByCurrency[currency]

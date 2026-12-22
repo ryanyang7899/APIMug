@@ -50,8 +50,9 @@ build/APIMug.app/Contents/MacOS/APIMug --measure                        # 测量
 - **持久化**：全部 UserDefaults，经 `ConfigStore`。bundle id 是 `com.alfye.NewAPIMonitor`（沿袭原版应用，保证配置延续）。注意：经 `open` 启动时 defaults 域=bundle id；直接跑二进制时=进程名，CLI 自测读写不到 GUI 的配置。
 - **菜单弹窗**：`rebuildMenu(force:)`。**菜单 tracking 期间绝不能修改菜单结构（会崩）**——`menuIsOpen` + `NSMenuDelegate.menuWillOpen` 强制下次打开前重建；tracking 中只更新状态栏标题。任何 `onStateChange` 触发的刷新都要走这个守卫。
 - **菜单宽度**：折线图宽度 = `menuChartWidth()`（测量最宽文字行 + 40 内边距），保证图与弹窗同宽居中。
-- **无头 CLI**：`AppDelegate.static func main()` 里 `Task.detached` + `DispatchSemaphore`（防主线程死锁），任务内 `exit()` 结束。
-- **编译约束**：`-parse-as-library`（入口是 `@main`）、`-swift-version 5`（规避 Swift 6 严格并发）、`-target arm64-apple-macosx14.0`。新增源文件要加进 `build.sh` 的 swiftc 命令行。Apple Silicon 必须 ad-hoc 签名（build.sh 已处理）。
+- **并发模型（Swift 6）**：`MonitorController`、`AppDelegate`、`CLI`、`SettingsWindowController`、`DailyUsageChartView` 均 `@MainActor` 隔离，snapshot / 用量历史只有主线程读写，`onStateChange` 必在主线程回调。`ConfigStore.defaults`、`NotificationManager.shared` 用 `nonisolated(unsafe)` 声明（UserDefaults / UNUserNotificationCenter 本身线程安全）。
+- **无头 CLI**：`AppDelegate.static func main()` 里 `Task.detached` + `DispatchSemaphore`（防主线程死锁），任务内 `exit()` 结束。例外：`--lbqhtest` 要 await @MainActor 的 `MonitorController.refresh()`，改用 `Task { @MainActor in ...; exit(0) }` + `dispatchMain()` 驱动主队列（不能用信号量阻塞主线程，会死锁）。
+- **编译约束**：`-parse-as-library`（入口是 `@main`）、`-swift-version 6`、`-sdk "$(xcrun --show-sdk-path)"`、`-target "$(uname -m)-apple-macosx14.0"`（主机架构 + 最低部署 14.0，当前在 macOS 27 SDK / Swift 6.4 下无警告通过）。新增源文件要加进 `build.sh` 的 swiftc 命令行。Apple Silicon 必须 ad-hoc 签名（build.sh 已处理）。
 
 ### 显示与交互要点
 
@@ -63,5 +64,5 @@ build/APIMug.app/Contents/MacOS/APIMug --measure                        # 测量
 
 - OpenAI 官方已封普通 `sk-` Key 的 `/v1/dashboard/billing/*`（403），`newapi` 协议用于自建 new-api/one-api 网关及中转站。
 - **硅基流动已移除**（2026-08）：官方停用 `/v1/user/info` 余额字段（自 2025-12-25 返回 0）。若未来官方出替代接口，需在 ConfigStore 的 `migrateRemovedProviders` 之外恢复枚举 + fetch 函数，且旧配置中硅基流动站点已被丢弃。
-- `evaluateLowBalance` 目前只对 `.deepseek` 触发低余额提醒（注释还写着"仅 DeepSeek"），其它余额型平台未接入，如需可扩展。
+- `evaluateLowBalance` 对所有返回 `balance` 的站点生效（阈值 = 站点自定义 > 0 时用站点值，否则全局默认值），与菜单头部 / 状态栏的「余额低」计数口径一致。
 - 折线图历史从启用那天开始积累，早期 7 天中过去几天会是 0。

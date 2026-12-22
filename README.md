@@ -193,10 +193,24 @@ docker compose up -d --build   # 构建并启动（首次构建较慢，镜像�
 ```sh
 ./build.sh                 # 编译 + 签名 + 重启应用
 ./build.sh --no-launch     # 只构建不启动
-./build.sh 1.2.1           # 指定版本号（须与发布 tag 一致）
+./build.sh 1.3.0           # 指定版本号（须与发布 tag 一致）
 ```
 
 无头自测：`APIMug --test <provider> <url> <token>`、`APIMug --lbqhtest [baseURL] [令牌] [--force]`、`APIMug --sim` 等。
+
+构建使用本机已安装的 macOS SDK（`xcrun --show-sdk-path`）与主机架构（arm64 / x86_64）；**已在 macOS 27 SDK + Swift 6.4 工具链下以 `-swift-version 6` 编译通过（无警告）**，同时保留 macOS 14.0 最低部署目标。
+
+### v1.3.0 更新
+
+- **macOS 27 SDK 适配**：升级到 Swift 6 语言模式，`MonitorController` / `AppDelegate` / `SettingsWindowController` / `DailyUsageChartView` 全部主线程隔离（`@MainActor`），消除并发数据竞争；`NSApp.activate(ignoringOtherApps:)` 换成 macOS 14+ 的 `NSApp.activate()`；`build.sh` 自动取主机架构与本机 SDK
+- **macOS 27 工具链适配**：`make-dmg.sh` 改用 `diskutil image create from`（macOS 27 起 `hdiutil create/attach/detach/convert` 已弃用并告警）
+- 修复刷新完成回调可能在后台线程重建菜单（改动 AppKit UI）的线程安全问题
+- 修复折线图首尾日期标签被裁切（`08-18` 显示成 `08-1`）、悬停气泡对 series 长度不一致时越界崩溃
+- 修复旧配置「容错迁移」时丢失联并千行（`lbqh`）配置的问题
+- 低余额通知覆盖所有余额型站点（此前只对 DeepSeek 与联并千行生效，与菜单里的「余额低」提示不一致）
+- 余额接口返回空 `balance_infos` 时按错误处理，不再显示成 `¥0.00`
+- 修复自动检查更新失败也会写入上次检查时间、导致 daily/weekly 频率当天不再重试的问题
+- 版本比较兼容带后缀的版本号（如 `1.3.0-beta1`）
 
 ---
 

@@ -113,8 +113,8 @@ enum Updater {
 
     /// 返回正数 = a>b，0 = 相等，负数 = a<b
     static func compareVersions(_ a: String, _ b: String) -> Int {
-        let aParts = a.split(separator: ".").compactMap { Int($0) }
-        let bParts = b.split(separator: ".").compactMap { Int($0) }
+        let aParts = versionComponents(a)
+        let bParts = versionComponents(b)
         let n = max(aParts.count, bParts.count)
         for i in 0..<n {
             let av = i < aParts.count ? aParts[i] : 0
@@ -122,5 +122,12 @@ enum Updater {
             if av != bv { return av < bv ? -1 : 1 }
         }
         return 0
+    }
+
+    /// 逐段取开头的数字（"1.3.0-beta1" → [1, 3, 0]），避免后缀导致整段被丢弃
+    private static func versionComponents(_ v: String) -> [Int] {
+        normalizeVersion(v).split(separator: ".").map { part in
+            Int(part.prefix { $0.isNumber }) ?? 0
+        }
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
-    static let shared = NotificationManager()
+    nonisolated(unsafe) static let shared = NotificationManager()
 
     private let center = UNUserNotificationCenter.current()
 

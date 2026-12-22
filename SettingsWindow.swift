@@ -1,6 +1,7 @@
 import AppKit
 
 /// 设置窗口：全部代码构建，无 xib。
+@MainActor
 final class SettingsWindowController: NSObject {
     private let window: NSWindow
     private let scrollView = NSScrollView()
@@ -53,7 +54,7 @@ final class SettingsWindowController: NSObject {
     }
 
     func show() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()   // macOS 14+：activate(ignoringOtherApps:) 已弃用
         window.center()
         window.makeKeyAndOrderFront(nil)
     }

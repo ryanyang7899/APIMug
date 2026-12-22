@@ -46,7 +46,7 @@ final class DailyUsageChartView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    deinit {
+    isolated deinit {
         hoverTimer?.invalidate()
     }
 
@@ -63,7 +63,8 @@ final class DailyUsageChartView: NSView {
     private func startHoverTracking() {
         stopHoverTracking()
         let t = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
-            self?.pollMouse()
+            // Timer 挂在主 RunLoop 上，回调必在主线程；显式声明后 Swift 6 下可直接调 @MainActor 方法
+            MainActor.assumeIsolated { self?.pollMouse() }
         }
         RunLoop.main.add(t, forMode: .common)
         hoverTimer = t
@@ -171,7 +172,9 @@ final class DailyUsageChartView: NSView {
             ]
             let label = NSAttributedString(string: String(item.day.dropFirst(5)), attributes: attrs)
             let size = label.size()
-            label.draw(at: CGPoint(x: xPos(i) - size.width / 2, y: 5))
+            // 首尾日期的标签居中后会超出视图，左右夹紧，避免被裁掉（如 "08-18" 只显示 "08-1"）
+            let lx = min(max(xPos(i) - size.width / 2, 2), max(2, w - size.width - 2))
+            label.draw(at: CGPoint(x: lx, y: 5))
         }
 
         // —— 悬停：竖参考线 + 各站点当日用量气泡 ——
@@ -187,16 +190,19 @@ final class DailyUsageChartView: NSView {
             ctx.setLineDash(phase: 0, lengths: [])
 
             // 高亮该日各站点数据点
-            for s in series {
+            for s in series where hi < s.points.count {
                 let p = CGPoint(x: px, y: yPos(s.points[hi].value))
                 ctx.setFillColor(s.color.cgColor)
                 ctx.fillEllipse(in: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
             }
 
             // 气泡：日期 + 每个站点一行「名称 用量」
-            let dateStr = String((series.first?.points[hi].day ?? "").dropFirst(5))
+            var dateStr = ""
+            if let first = series.first, hi < first.points.count {
+                dateStr = String(first.points[hi].day.dropFirst(5))
+            }
             var lines: [(text: String, color: NSColor)] = [(dateStr, .secondaryLabelColor)]
-            for s in series {
+            for s in series where hi < s.points.count {
                 let v = s.points[hi].value
                 lines.append(("\(s.name)  \(symbol)\(String(format: "%.2f", v))", s.color))
             }

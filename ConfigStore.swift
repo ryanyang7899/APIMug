@@ -2,7 +2,7 @@ import Foundation
 
 /// UserDefaults 读写：配置 / 快照 / 提醒去重日期
 enum ConfigStore {
-    static let defaults = UserDefaults.standard
+    nonisolated(unsafe) static let defaults = UserDefaults.standard
 
     static let configKey = "appConfig"
     static let snapshotsKey = "siteSnapshots"
@@ -38,6 +38,7 @@ enum ConfigStore {
         config.showBalanceInMenuBar = tolerant.showBalanceInMenuBar
         config.showTodayUsageInMenuBar = tolerant.showTodayUsageInMenuBar
         config.showMonthUsageInMenuBar = tolerant.showMonthUsageInMenuBar
+        config.lbqh = tolerant.lbqh
         for s in tolerant.sites where valid.contains(s.providerRaw) {
             config.sites.append(s.toSite())
         }
@@ -213,6 +214,7 @@ enum ConfigStore {
         let refreshIntervalMinutes: Int
         let defaultLowBalanceThreshold: Double
         let updateCheckFrequency: UpdateFrequency?
+        let lbqh: LBQHConfig?
         let showBalanceInMenuBar: Bool?
         let showTodayUsageInMenuBar: Bool?
         let showMonthUsageInMenuBar: Bool?

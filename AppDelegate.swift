@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 
 @main
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
@@ -148,7 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // 近 7 日用量折线图：宽度=文字菜单总宽 → 填满弹窗、左右等距居中
         let chartItem = NSMenuItem()
-        let hasCNY = controller.config.sites.contains { $0.provider.displayCurrency == "CNY" }
+        let hasCNY = controller.config.sites.contains { $0.enabled && $0.provider.displayCurrency == "CNY" }
+            || (controller.config.lbqh?.enabled ?? false)   // 联并千行账户是人民币
         let chartSeries = controller.dailyUsageSeriesForLastDays(7).map { s in
             DailyUsageChartView.Series(name: s.site.name,
                                        color: s.site.provider.chartColor,
@@ -406,16 +408,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !isUpdating else { return }
         isUpdating = true
         defer { isUpdating = false }
-        ConfigStore.lastUpdateCheck = Date()
 
         do {
             if let info = try await Updater.check() {
+                ConfigStore.lastUpdateCheck = Date()
                 if info.latestVersion != ConfigStore.ignoredVersion {
                     updateInfo = info
                     NotificationManager.shared.notifyUpdateAvailable(version: info.latestVersion, url: info.releaseURL)
                 }
                 lastManualCheckResult = nil
             } else {
+                ConfigStore.lastUpdateCheck = Date()
                 updateInfo = nil
                 lastManualCheckResult = manual ? "已是最新版本 v\(Updater.installedVersion())" : nil
             }
@@ -432,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - CLI 无头自测模式
 // 用法: NewAPIMonitor --test <deepseek|newapi> <baseURL> <token>
 
+@MainActor
 enum CLI {
     static func runTest(provider: ProviderType, url: String, token: String) -> Never {
         let site = Site(id: UUID(), name: "test", enabled: true, baseURL: url,
@@ -575,8 +579,9 @@ enum CLI {
                                defaultLowBalanceThreshold: 50)
         config.lbqh = LBQHConfig(enabled: true, baseURL: base, apiKey: key,
                                  showInMenuBar: true, lowBalanceThreshold: 0)
-        let sem = DispatchSemaphore(value: 0)
-        Task.detached {
+        // MonitorController 是 @MainActor：主线程用 dispatchMain() 驱动主队列，
+        // 不能像其它自测那样用信号量阻塞主线程（会死锁）。
+        Task { @MainActor in
             let mc = MonitorController(config: config)
             mc.onStateChange = {
                 if let snap = mc.snapshots[MonitorController.lbqhSiteID] {
@@ -587,13 +592,10 @@ enum CLI {
                 }
                 print("aggregateShortTitle: \(mc.aggregateShortTitle().string)")
             }
-            // 直接 await refresh()：不走 refreshNow() 的 @MainActor 跳转，
-            // 避免无头自测无主 RunLoop 导致死锁（refresh() 本身非 MainActor 隔离）
             await mc.refresh(forceLBQH: force)
-            sem.signal()
+            exit(0)
         }
-        sem.wait()
-        exit(0)
+        dispatchMain()
     }
 
     /// 配置加载/迁移自测：--configtest

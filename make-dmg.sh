@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 把已构建的 APIMug.app 打包成 DMG（含 /Applications 快捷方式，拖入即安装；
-# 卷图标使用应用图标 AppIcon.icns）
+# 卷图标使用 icon/dmg-icon.png）
+# macOS 27 起 hdiutil create/attach/detach/convert 已弃用，改用 diskutil image ...
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${1:-1.2.1}"
+VERSION="${1:-1.3.0}"
 APP="build/APIMug.app"
 if [[ ! -d "$APP" ]]; then
   echo "未找到 $APP，请先运行 ./build.sh $VERSION 构建应用"
@@ -16,7 +17,6 @@ DMG_ICON_PNG="icon/dmg-icon.png"
 APP_ICON="$APP/Contents/Resources/AppIcon.icns"
 VOLUME_ICON="build/.volume-icon.icns"
 STAGE="/tmp/dmg-stage"
-TMP_DMG="build/.tmp.dmg"
 FINAL_DMG="build/APIMug-v$VERSION-macOS.dmg"
 
 # 把 PNG 转成 icns（iconset 目录必须用项目内路径 —— iconutil 在 /tmp 下会报 Invalid Iconset）
@@ -42,27 +42,19 @@ else
   echo "使用应用图标作为卷图标"
 fi
 
-# 1. 暂存目录：app + /Applications 快捷方式
+# 1. 暂存目录：app + /Applications 快捷方式 + 卷图标
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+cp "$VOLUME_ICON" "$STAGE/.VolumeIcon.icns"
+SetFile -a C "$STAGE"   # 卷根目录打「自定义图标」标志（随目录一起写入 DMG）
 
-# 2. 先建可写临时 DMG
-rm -f "$TMP_DMG"
-hdiutil create -volname "APIMug" -srcfolder "$STAGE" -ov -format UDRW "$TMP_DMG" >/dev/null
-
-# 3. 挂载，写入卷图标并设置自定义图标标志
-MOUNT="/Volumes/APIMug"
-hdiutil attach "$TMP_DMG" -nobrowse >/dev/null
-cp "$VOLUME_ICON" "$MOUNT/.VolumeIcon.icns"
-SetFile -a C "$MOUNT"
-hdiutil detach "$MOUNT" >/dev/null
-
-# 4. 压缩为最终 DMG
+# 2. 直接用 diskutil 生成最终压缩 DMG（UDZO）
 rm -f "$FINAL_DMG"
-hdiutil convert "$TMP_DMG" -format UDZO -o "$FINAL_DMG" >/dev/null
-rm -f "$TMP_DMG" "$VOLUME_ICON"
+diskutil image create from --format UDZO --volumeName "APIMug" "$STAGE" "$FINAL_DMG"
+
+rm -f "$VOLUME_ICON"
 rm -rf "$STAGE"
 
 echo "已生成 $FINAL_DMG"

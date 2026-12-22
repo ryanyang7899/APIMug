@@ -2,6 +2,10 @@ import AppKit
 import Foundation
 
 /// 刷新编排 + 定时器 + 低余额判定 + 聚合标题
+///
+/// 整个控制器固定在主线程（@MainActor）：snapshot / 用量历史只有主线程读写，
+/// `onStateChange` 也一定在主线程回调（AppDelegate 里直接操作 AppKit 菜单）。
+@MainActor
 final class MonitorController {
     var onStateChange: (() -> Void)?
 
@@ -15,6 +19,10 @@ final class MonitorController {
     private(set) var dailyUsageHistory: [UUID: [String: Double]] = [:]
     private var timer: Timer?
     private var isRefreshing = false
+    /// refreshNow() 的串行队列状态：正在刷新时又收到请求（例如保存设置），结束后补刷一次
+    private var isDraining = false
+    private var needsRefreshAgain = false
+    private var pendingForceLBQH = false
 
     init(config: AppConfig) {
         self.config = config
@@ -31,8 +39,22 @@ final class MonitorController {
     /// forceLBQH == true：此次刷新对联并千行走 POST /api/balance/fetch 立即抓取最新余额
     /// （手动「立即刷新」触发；定时刷新不传参，走低成本 GET）
     func refreshNow(forceLBQH: Bool = false) {
-        Task { @MainActor [weak self] in
-            await self?.refresh(forceLBQH: forceLBQH)
+        pendingForceLBQH = pendingForceLBQH || forceLBQH
+        needsRefreshAgain = true
+        guard !isDraining else { return }   // 正在跑的 drain 循环结束后会再刷一轮
+        Task { [weak self] in await self?.drainRefreshQueue() }
+    }
+
+    /// 串行执行刷新：刷新期间再来的请求合并成「结束后补刷一次」，
+    /// 避免 setConfig（保存设置）时正好有刷新在跑、新配置要等下一个定时周期才生效。
+    private func drainRefreshQueue() async {
+        isDraining = true
+        defer { isDraining = false }
+        while needsRefreshAgain {
+            needsRefreshAgain = false
+            let force = pendingForceLBQH
+            pendingForceLBQH = false
+            await refresh(forceLBQH: force)
         }
     }
 
@@ -190,15 +212,13 @@ final class MonitorController {
         return result
     }
 
-    /// 低余额判定（目前仅 DeepSeek 与联并千行有余额概念）
+    /// 低余额判定：所有「有余额」的站点统一按阈值判定（与菜单头部/状态栏的低余额提示口径一致）
     private func evaluateLowBalance(site: Site, snapshot: SiteSnapshot) {
-        guard let balance = snapshot.balance,
-              site.provider == .deepseek || site.provider == .lbqh else { return }
+        guard let balance = snapshot.balance else { return }
         let threshold = site.lowBalanceThreshold > 0 ? site.lowBalanceThreshold : config.defaultLowBalanceThreshold
-        if balance < threshold {
-            NotificationManager.shared.notifyLowBalance(site: site, balance: balance,
-                                                        currency: snapshot.currency ?? "CNY")
-        }
+        guard threshold > 0, balance < threshold else { return }
+        NotificationManager.shared.notifyLowBalance(site: site, balance: balance,
+                                                    currency: snapshot.currency ?? "CNY")
     }
 
     /// 状态栏短标题（富文本）：按各站点自己的「菜单栏显示」开关拼装，
@@ -276,7 +296,7 @@ final class MonitorController {
         let interval = max(1, TimeInterval(config.refreshIntervalMinutes) * 60)
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                await self?.refresh()
+                self?.refreshNow()
             }
         }
         RunLoop.main.add(t, forMode: .common)

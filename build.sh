@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# 参数：--no-launch 跳过启动；[版本号] 覆盖 CFBundleShortVersionString（默认 1.2.1）
+# 参数：--no-launch 跳过启动；[版本号] 覆盖 CFBundleShortVersionString（默认 1.3.0）
 NO_LAUNCH=0
-VERSION="1.2.1"
+VERSION="1.3.0"
 for arg in "$@"; do
   case "$arg" in
     --no-launch) NO_LAUNCH=1 ;;
@@ -16,12 +16,20 @@ done
 APP=APIMug
 BUNDLE="build/$APP.app"
 
+# 工具链：用当前主机架构 + 本机已装的 macOS SDK（macOS 27 SDK 下用 Swift 6 语言模式编译）
+# 仍保留最低支持 macOS 14.0（Deployment Target），新 SDK 只影响编译，不影响旧系统兼容。
+ARCH="$(uname -m)"
+SDKROOT="$(xcrun --show-sdk-path)"
+SDKVER="$(xcrun --show-sdk-version)"
+MIN_MACOS="14.0"
+
 rm -rf build
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 
-echo "==> swiftc 编译..."
+echo "==> swiftc 编译（$ARCH · macOS SDK $SDKVER · deployment $MIN_MACOS · swift-version 6）..."
 swiftc -O \
-  -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 \
+  -parse-as-library -swift-version 6 \
+  -sdk "$SDKROOT" -target "$ARCH-apple-macosx$MIN_MACOS" \
   -framework AppKit -framework UserNotifications \
   Models.swift ConfigStore.swift APIService.swift \
   NotificationManager.swift MonitorController.swift SettingsWindow.swift AppDelegate.swift Updater.swift LoginItem.swift DailyUsageChartView.swift \
